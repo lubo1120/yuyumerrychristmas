@@ -1,7 +1,7 @@
 // 拾光圣诞 · 自定义手势彩蛋：食指弯成勾 -> 显示「打不打瓦？」
 // 复用页面已有摄像头画面与本地 MediaPipe 模型，不额外占用摄像头。
 const TEXT = '打不打瓦？';
-const HOLD_MS = 1200;        // 勾手形状要保持 1.2 秒才触发，避免误触
+const HOLD_MS = 800;         // 勾手形状要保持 0.8 秒才触发，避免误触
 const GAP_TOLERANCE_MS = 200; // 中间偶尔丢帧的容忍时间
 const COOLDOWN_MS = 9000;    // 两次触发间隔
 const DISPLAY_MS = 5000;     // 大字显示时长
@@ -60,7 +60,7 @@ function isHook(lm) {
   const fistLike = [
     [12, 11, 10], [16, 15, 14], [20, 19, 18]
   ].every(([tip, pip, mcp]) => dist(lm[tip], lm[mcp]) / palm < 0.75);
-  return tipToMcp < 0.68 && tipToPip < 0.5 && bend < 62 && !fistLike;
+  return tipToMcp < 0.72 && tipToPip < 0.54 && bend < 66 && !fistLike;
 }
 
 async function start() {
