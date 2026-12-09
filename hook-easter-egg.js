@@ -1,8 +1,9 @@
 // 拾光圣诞 · 自定义手势彩蛋：食指弯成勾 -> 显示「打不打瓦？」
 // 复用页面已有摄像头画面与本地 MediaPipe 模型，不额外占用摄像头。
 const TEXT = '打不打瓦？';
-const HOLD_FRAMES = 4;       // 连续识别到勾才触发，避免误触
-const COOLDOWN_MS = 4000;    // 两次触发间隔
+const HOLD_MS = 1200;        // 勾手形状要保持 1.2 秒才触发，避免误触
+const GAP_TOLERANCE_MS = 200; // 中间偶尔丢帧的容忍时间
+const COOLDOWN_MS = 9000;    // 两次触发间隔
 const DISPLAY_MS = 5000;     // 大字显示时长
 
 const style = document.createElement('style');
@@ -15,7 +16,8 @@ document.head.appendChild(style);
 let overlay = null;
 let hideTimer = null;
 let lastTrigger = 0;
-let hookFrames = 0;
+let hookSince = 0;
+let lastHookSeen = 0;
 let lastVideoTime = -1;
 
 function showText() {
@@ -49,24 +51,27 @@ function angleAt(vertex, a, b) {
   return Math.acos(Math.max(-1, Math.min(1, dot / len))) * 180 / Math.PI;
 }
 
-// 食指的指尖(8)弯回掌指关节(5)附近，且在指节(6)处明显弯曲
+// 食指的指尖要真正弯回掌指关节附近，且在指节(6)处明显折角；另需中/无名/小指伸直，排除握拳等误判
 function isHook(lm) {
   const palm = dist(lm[0], lm[9]) || 1;
   const tipToMcp = dist(lm[8], lm[5]) / palm;
   const tipToPip = dist(lm[8], lm[6]) / palm;
   const bend = angleAt(lm[6], lm[5], lm[8]);
-  return tipToMcp < 1.0 && tipToPip < 0.62 && bend < 78;
+  const fistLike = [
+    [12, 11, 10], [16, 15, 14], [20, 19, 18]
+  ].every(([tip, pip, mcp]) => dist(lm[tip], lm[mcp]) / palm < 0.75);
+  return tipToMcp < 0.68 && tipToPip < 0.5 && bend < 62 && !fistLike;
 }
 
 async function start() {
   const video = document.getElementById('video');
   if (!video) return;
 
-  const { FilesetResolver, HandLandmarker } = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/vision_bundle.min.mjs');
-  const vision = await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/wasm');
+  const { FilesetResolver, HandLandmarker } = await import('/vendor/mediapipe/vision_bundle.mjs');
+  const vision = await FilesetResolver.forVisionTasks('/vendor/mediapipe/wasm');
   const options = (delegate) => ({
     baseOptions: {
-      modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+      modelAssetPath: '/public/models/hand_landmarker.task',
       delegate
     },
     runningMode: 'VIDEO',
@@ -85,11 +90,16 @@ async function start() {
       try {
         const result = landmarker.detectForVideo(video, performance.now());
         const hooked = (result.landmarks || []).some(isHook);
-        hookFrames = hooked ? hookFrames + 1 : 0;
         const now = performance.now();
-        if (hookFrames >= HOLD_FRAMES && now - lastTrigger > COOLDOWN_MS) {
+        if (hooked) {
+          lastHookSeen = now;
+          if (!hookSince) hookSince = now;
+        } else if (!hookSince || now - lastHookSeen > GAP_TOLERANCE_MS) {
+          hookSince = 0;
+        }
+        if (hookSince && now - hookSince >= HOLD_MS && now - lastTrigger > COOLDOWN_MS) {
           lastTrigger = now;
-          hookFrames = 0;
+          hookSince = 0;
           showText();
         }
       } catch (err) {
@@ -105,5 +115,12 @@ async function start() {
 if (new URLSearchParams(location.search).get('hooktest') === '1') {
   setTimeout(showText, 900);
 } else {
-  start().catch((err) => console.warn('[hook-easter-egg] 初始化失败：', err));
+  // 等摄像头真正出画再加载模型，避免没人用手势时也下载 35MB
+  const wait = setInterval(() => {
+    const video = document.getElementById('video');
+    if (video && video.videoWidth > 0) {
+      clearInterval(wait);
+      start().catch((err) => console.warn('[hook-easter-egg] 初始化失败：', err));
+    }
+  }, 500);
 }
